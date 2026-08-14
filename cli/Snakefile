@@ -1,0 +1,2 @@
+# Snakemake rules mirroring Phases 1-3 for reproducible re-runs.
+# TODO: define rule download, rule preprocess, rule integrate, rule phase2, rule phase3.

@@ -216,3 +216,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---- BRCA pipeline data artifacts ----
+# Raw downloads, processed parquet, models, and results are reproducible from the
+# pipeline and far too large for git. Directory structure is preserved via .gitkeep.
+data/raw/**
+data/processed/**
+data/results/figures/**
+data/results/tables/**
+data/results/models/**
+models/*.joblib
+models/*.json
+logs/*.log
+!**/.gitkeep

@@ -1,0 +1,9 @@
+name: brca_cnv
+channels: [conda-forge, bioconda]
+dependencies:
+  - python=3.10
+  - bedtools
+  - samtools
+  - pip
+  - pip:
+      - -r requirements.txt

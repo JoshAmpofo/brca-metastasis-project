@@ -1,0 +1,63 @@
+# Single source of truth for paths, hardware tier, and modeling constants.
+# Every script should read from here rather than hardcoding values.
+
+paths:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  results_dir: data/results
+  models_dir: models
+
+hardware:
+  # tier1_4gb stays the committed student-facing default: the spec requires this pipeline
+  # to run on a 4 GB laptop. Override per-run with BRCA_HARDWARE_TIER=tier2_16gb (this
+  # builder machine has 16 GB / 12 cores) without changing what students inherit.
+  tier: tier1_4gb        # tier1_4gb (default, required) | tier2_16gb (instructor optional)
+  n_jobs_tier1: 2
+  n_jobs_tier2: -1
+
+modeling:
+  feature_cap: 500
+  cv_folds: 5
+  random_seed: 42
+
+# Phase 1 acquisition. Provenance lives here as inspectable data rather than logic buried
+# in scripts (design doc Section 5).
+acquisition:
+  max_samples: null            # null = unlimited; set to ~50 for smoke runs
+  gdc_api: https://api.gdc.cancer.gov
+  cbioportal_api: https://www.cbioportal.org/api
+  # cBioPortal S3 datahub returns 403; the GitHub LFS mirror serves the same files.
+  datahub_mirror: https://media.githubusercontent.com/media/cBioPortal/datahub/master/public
+  studies:
+    pancan: brca_tcga_pan_can_atlas_2018   # DFS_STATUS, DFS_MONTHS, SUBTYPE
+    legacy: brca_tcga                      # ER/PR/HER2 by IHC (absent from pancan)
+  cache_dir: data/raw/.cache
+
+# Verified column provenance for brca_integrated_v1.parquet (design doc Section 5).
+field_mapping:
+  metastasis_event:
+    source: cbioportal_pancan
+    column: DFS_STATUS
+    caveat: >-
+      DFS is disease-free survival (recurrence OR progression, including local recurrence),
+      NOT strictly distant metastasis. This is a documented proxy and must be disclosed in
+      the QC report, the release README, and the manuscript limitations.
+  time_to_event:
+    source: cbioportal_pancan
+    column: DFS_MONTHS
+    transform: months_to_days   # x 30.44
+  PAM50:
+    source: cbioportal_pancan
+    column: SUBTYPE
+    transform: strip_brca_prefix
+  ER_status:   {source: cbioportal_legacy, column: ER_STATUS_BY_IHC}
+  PR_status:   {source: cbioportal_legacy, column: PR_STATUS_BY_IHC}
+  HER2_status: {source: cbioportal_legacy, column: IHC_HER2}
+  age_at_diagnosis: {source: gdc, column: diagnoses.age_at_diagnosis}
+  stage:            {source: gdc, column: diagnoses.ajcc_pathologic_stage}
+
+# Path A becomes real once the staged artifact is published to a GitHub Release.
+# Until both keys are set, fetch_staged_package.sh exits non-zero pointing at Path B.
+staged_package:
+  url: null
+  sha256: null

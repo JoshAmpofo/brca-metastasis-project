@@ -1,0 +1,12 @@
+name: brca_r
+channels: [conda-forge]
+dependencies:
+  - r-base=4.4.0
+  - r-xml2
+  - r-curl
+  - r-openssl
+  - r-jsonlite
+  - r-httr
+  - libxml2
+# After creating this env, install Bioconductor packages manually (not conda-reliable):
+# BiocManager::install(c('TCGAbiolinks','SummarizedExperiment','DESeq2','biomaRt','maftools'))
