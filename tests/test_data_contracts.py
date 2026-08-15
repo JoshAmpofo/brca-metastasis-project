@@ -2,8 +2,10 @@
 Validation checklist from BRCA_Pipeline_Build_Spec.md, Section 6.
 Implement each as a real assertion once the corresponding pipeline artifact exists.
 """
-import json
+import base64
 import io
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -103,6 +105,57 @@ def test_app_serves_model_prediction():
     assert response.status_code == 200
     assert b"Top local SHAP contributors" in response.data
     assert b"Not for clinical use" in response.data
+
+
+def test_app_example_csv_and_manual_entry():
+    if not (ROOT / "models" / "best_classifier.joblib").exists():
+        pytest.skip("Phase 3 artifacts not built yet")
+    sys.path.insert(0, str(ROOT))
+    from app.app import app
+
+    client = app.test_client()
+    page = client.get("/")
+    assert page.status_code == 200
+    assert b"Enter values manually" in page.data
+    assert b"expr_" in page.data
+
+    example = client.get("/example-patient.csv")
+    assert example.status_code == 200
+    frame = pd.read_csv(io.BytesIO(example.data))
+    assert len(frame) == 1
+    assert 1 <= len(frame.columns) < 200
+    assert all(column.encode() in page.data for column in frame.columns)
+
+    response = client.post(
+        "/",
+        data={"input_mode": "manual", "manual_0": "4.25"},
+    )
+    assert response.status_code == 200
+    assert b"manual entry" in response.data
+    assert b"omitted features were median-imputed" in response.data
+
+    batch = pd.concat([frame, frame], ignore_index=True)
+    batch.insert(0, "patient_id", ["synthetic_1", "synthetic_2"])
+    upload = io.BytesIO(batch.to_csv(index=False).encode())
+    response = client.post(
+        "/",
+        data={"input_mode": "upload", "patient_csv": (upload, "batch.csv")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 200
+    assert b"Batch prediction summary" in response.data
+    assert b"not reached" in response.data
+    match = re.search(rb'data:text/csv;base64,([^\"]+)', response.data)
+    assert match, "Batch response does not contain a downloadable CSV"
+    results = pd.read_csv(io.BytesIO(base64.b64decode(match.group(1))))
+    assert results["patient_id"].tolist() == ["synthetic_1", "synthetic_2"]
+    assert {
+        "classifier_score_percent",
+        "cox_dfs_event_risk_1y_percent",
+        "cox_dfs_event_risk_3y_percent",
+        "cox_dfs_event_risk_5y_percent",
+        "estimated_median_dfs_days",
+    } <= set(results.columns)
 
 
 def test_navigation_steps_point_to_real_files(capsys):

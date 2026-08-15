@@ -11,24 +11,96 @@
     <header class="hero">
       <p class="eyebrow">TCGA-BRCA · multi-omics research prototype</p>
       <h1>BRCA DFS Risk Explorer</h1>
-      <p class="lede">Upload one patient feature row to inspect the model score, local SHAP contributors, and Cox-model trajectory.</p>
+      <p class="lede">Upload one or several synthetic patient rows—or enter example feature values manually—to inspect classifier scores and Cox-model estimates.</p>
     </header>
 
     <aside class="warning"><strong>Not for clinical use.</strong> {{ limitation }}</aside>
 
-    <section class="panel upload-panel">
-      <div>
-        <h2>Score one patient</h2>
-        <p>The CSV may contain any subset of selected features; absent values are median-imputed by the frozen pipeline.</p>
+    <section class="panel input-panel">
+      <div class="input-intro">
+        <p class="eyebrow">Two ways to test the interface</p>
+        <h2>Score synthetic patient data</h2>
+        <p>Feature headers use an omics prefix followed by a gene or antibody name:</p>
+        <pre class="header-example"><code>{{ header_example }}, …</code></pre>
+        <div class="prefix-key">
+          <span><code>cnv_</code> copy number</span>
+          <span><code>expr_</code> RNA expression</span>
+          <span><code>prot_</code> RPPA protein</span>
+        </div>
       </div>
-      <form method="post" enctype="multipart/form-data">
-        <label for="patient_csv">Patient feature CSV</label>
-        <input id="patient_csv" name="patient_csv" type="file" accept=".csv,text/csv" required>
-        <button type="submit">Generate research score</button>
-        <a class="template-link" href="{{ url_for('feature_template') }}">Download feature template</a>
-      </form>
+
+      <div class="input-grid">
+        <article class="input-method">
+          <h3>1. Upload a CSV</h3>
+          <p>Upload one row for SHAP and a trajectory, or up to 100 rows for a downloadable batch summary.</p>
+          <form method="post" enctype="multipart/form-data">
+            <input type="hidden" name="input_mode" value="upload">
+            <label for="patient_csv">Patient feature CSV</label>
+            <input id="patient_csv" name="patient_csv" type="file" accept=".csv,text/csv" required>
+            <button type="submit">Generate score from CSV</button>
+          </form>
+          <div class="download-links">
+            <a href="{{ url_for('example_patient') }}">Download synthetic example</a>
+            <a href="{{ url_for('feature_template') }}">Download full header template</a>
+          </div>
+        </article>
+
+        <article class="input-method">
+          <h3>2. Enter values manually</h3>
+          <p>These ten influential features are prefilled with training medians. Edit any value, then submit.</p>
+          <form method="post" class="manual-form">
+            <input type="hidden" name="input_mode" value="manual">
+            <div class="manual-fields">
+              {% for item in manual_features %}
+              <label>
+                <span><code>{{ item.feature }}</code> <small>{{ item.family }}</small></span>
+                <input name="manual_{{ loop.index0 }}" type="number" step="any" value="{{ item.example_value }}" inputmode="decimal">
+              </label>
+              {% endfor %}
+            </div>
+            <button type="submit">Generate score from manual values</button>
+          </form>
+        </article>
+      </div>
+      <p class="imputation-note"><strong>Teaching note:</strong> partial inputs are allowed so students can test the mechanics. Every omitted selected feature is median-imputed by the frozen model pipeline; the resulting score is not a substitute for a fully measured patient profile.</p>
       {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     </section>
+
+    {% if batch_results %}
+    <section class="panel batch-card">
+      <div class="batch-heading">
+        <div>
+          <p class="eyebrow">{{ batch_results|length }} patients scored</p>
+          <h2>Batch prediction summary</h2>
+        </div>
+        <a class="download-button" download="brca_batch_predictions.csv" href="data:text/csv;base64,{{ batch_download }}">Download results CSV</a>
+      </div>
+      <p>{{ score_meaning }}</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr>
+            <th>Patient</th><th>Classifier score</th><th>Class</th><th>Features</th>
+            <th>Cox risk 1y</th><th>Cox risk 3y</th><th>Cox risk 5y</th><th>Median DFS days</th>
+          </tr></thead>
+          <tbody>
+          {% for row in batch_results %}
+            <tr>
+              <td><code>{{ row.patient_id }}</code></td>
+              <td>{{ row.classifier_score_percent }}%</td>
+              <td>{{ row.score_class }}</td>
+              <td>{{ row.features_supplied }}/{{ row.features_expected }}</td>
+              <td>{{ row.cox_dfs_event_risk_1y_percent }}%</td>
+              <td>{{ row.cox_dfs_event_risk_3y_percent }}%</td>
+              <td>{{ row.cox_dfs_event_risk_5y_percent }}%</td>
+              <td>{{ row.estimated_median_dfs_days if row.estimated_median_dfs_days is not none else "not reached" }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="median-note"><strong>“Not reached”</strong> means the fitted Cox curve stayed above 50% event-free survival over the model's observed timeline. It does not mean infinite survival. These are research-model estimates, not predicted dates of recurrence or death.</p>
+    </section>
+    {% endif %}
 
     {% if result %}
     <section class="results-grid">
@@ -36,11 +108,16 @@
         <p class="eyebrow">{{ result.model }} classifier</p>
         <div class="score">{{ result.risk_percent }}<span>%</span></div>
         <p class="risk-class">{{ result.risk_class|upper }} model score</p>
+        <p class="score-meaning">{{ score_meaning }}</p>
         <dl>
           <div><dt>Decision threshold</dt><dd>{{ "%.3f"|format(result.decision_threshold) }}</dd></div>
           <div><dt>Features supplied</dt><dd>{{ result.features_supplied }} / {{ result.features_expected }}</dd></div>
           <div><dt>Held-out AUC</dt><dd>{{ "%.3f"|format(result.held_out_auc_roc) }}</dd></div>
+          <div><dt>Input method</dt><dd>{{ result.input_method }}</dd></div>
         </dl>
+        {% if result.features_supplied < result.features_expected %}
+        <p class="partial-warning">{{ result.features_expected - result.features_supplied }} omitted features were median-imputed.</p>
+        {% endif %}
       </article>
 
       <article class="panel trajectory-card">

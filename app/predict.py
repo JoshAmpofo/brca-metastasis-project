@@ -33,6 +33,12 @@ LIMITATION = (
     "Held-out model performance did not support clinical use."
 )
 
+SCORE_MEANING = (
+    "The classifier percentage is an uncalibrated model score for the documented "
+    "disease-free-survival recurrence/progression proxy. It is not the probability of "
+    "'CNV metastasis' and is not a clinically validated absolute risk."
+)
+
 
 def _class_one_values(values):
     if isinstance(values, list):
@@ -52,11 +58,33 @@ class Predictor:
         self.features = json.loads((self.models_dir / "feature_list.json").read_text())
         self.metrics = json.loads((self.models_dir / "metrics.json").read_text())
 
+    def manual_feature_examples(self, limit: int = 10) -> list[dict]:
+        """Return influential features and training medians for the teaching form."""
+        model = self.classifier.named_steps.get("model")
+        importance = getattr(model, "feature_importances_", None)
+        if importance is not None and len(importance) == len(self.features):
+            order = np.argsort(np.asarray(importance))[::-1]
+            chosen = [self.features[index] for index in order[:limit]]
+        else:
+            chosen = self.features[:limit]
+
+        imputer = self.classifier.named_steps.get("imputer")
+        statistics = getattr(imputer, "statistics_", np.zeros(len(self.features)))
+        medians = dict(zip(self.features, statistics))
+        return [
+            {
+                "feature": feature,
+                "example_value": f"{float(medians[feature]):.6g}",
+                "family": feature.split("_", 1)[0],
+            }
+            for feature in chosen
+        ]
+
     def _prepare(self, row: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         if len(row) != 1:
             raise ValueError(f"Expected exactly one patient row, received {len(row)}")
-        supplied = [feature for feature in self.features if feature in row.columns]
-        if not supplied:
+        present = [feature for feature in self.features if feature in row.columns]
+        if not present:
             raise ValueError(
                 "Input contains none of the model's selected features. Download the feature "
                 "template or provide columns named cnv_*, expr_*, and/or prot_* as selected."
@@ -65,7 +93,10 @@ class Predictor:
             pd.to_numeric, errors="coerce"
         ).astype("float32")
         prepared.index = [0]
-        return prepared, len(supplied)
+        supplied_count = int(prepared.notna().sum(axis=1).iloc[0])
+        if supplied_count == 0:
+            raise ValueError("The patient row contains no numeric selected-feature values.")
+        return prepared, supplied_count
 
     def _local_shap(self, prepared: pd.DataFrame) -> list[dict]:
         if self.metrics["best_model"] == "mlp":
@@ -87,13 +118,16 @@ class Predictor:
             for index in order
         ]
 
-    def _survival_trajectory(self, prepared: pd.DataFrame) -> list[dict]:
+    def _cox_input(self, prepared: pd.DataFrame) -> pd.DataFrame:
         features = list(self.cox_model.brca_feature_list_)
         medians = pd.Series(self.cox_model.brca_medians_).reindex(features)
         means = pd.Series(self.cox_model.brca_means_).reindex(features)
         stds = pd.Series(self.cox_model.brca_stds_).reindex(features).replace(0, 1)
         cox_row = prepared[features].astype("float64").fillna(medians)
-        cox_row = (cox_row - means) / stds
+        return (cox_row - means) / stds
+
+    def _survival_trajectory(self, prepared: pd.DataFrame) -> list[dict]:
+        cox_row = self._cox_input(prepared)
         maximum = float(self.cox_model.baseline_survival_.index.max())
         times = np.linspace(0, maximum, 25)
         survival = self.cox_model.predict_survival_function(cox_row, times=times).iloc[:, 0]
@@ -102,8 +136,23 @@ class Predictor:
             for day, value in survival.items()
         ]
 
-    def predict(self, row: pd.DataFrame) -> dict:
-        prepared, supplied = self._prepare(row)
+    def _survival_summary(self, prepared: pd.DataFrame) -> dict:
+        cox_row = self._cox_input(prepared)
+        horizons = np.asarray([365.25, 3 * 365.25, 5 * 365.25])
+        horizon_survival = self.cox_model.predict_survival_function(
+            cox_row, times=horizons
+        ).iloc[:, 0]
+        full_survival = self.cox_model.predict_survival_function(cox_row).iloc[:, 0]
+        below_half = full_survival[full_survival <= 0.5]
+        median_days = None if below_half.empty else round(float(below_half.index[0]), 1)
+        return {
+            "cox_event_risk_1y": round(1 - float(horizon_survival.iloc[0]), 6),
+            "cox_event_risk_3y": round(1 - float(horizon_survival.iloc[1]), 6),
+            "cox_event_risk_5y": round(1 - float(horizon_survival.iloc[2]), 6),
+            "estimated_median_dfs_days": median_days,
+        }
+
+    def _classification_summary(self, prepared: pd.DataFrame) -> dict:
         probability = float(self.classifier.predict_proba(prepared)[0, 1])
         threshold = float(self.metrics["decision_threshold_from_training_oof_youden"])
         return {
@@ -111,6 +160,12 @@ class Predictor:
             "risk_percent": round(probability * 100, 1),
             "decision_threshold": threshold,
             "risk_class": "higher" if probability >= threshold else "lower",
+        }
+
+    def predict(self, row: pd.DataFrame) -> dict:
+        prepared, supplied = self._prepare(row)
+        return {
+            **self._classification_summary(prepared),
             "features_supplied": supplied,
             "features_expected": len(self.features),
             "top_contributors": self._local_shap(prepared),
@@ -119,6 +174,41 @@ class Predictor:
             "held_out_auc_roc": self.metrics["held_out_auc_roc"],
             "limitation": LIMITATION,
         }
+
+    def predict_batch(self, frame: pd.DataFrame, max_rows: int = 100) -> pd.DataFrame:
+        """Score multiple patients without expensive per-row SHAP explanations."""
+        if frame.empty:
+            raise ValueError("The uploaded CSV has no patient rows.")
+        if len(frame) > max_rows:
+            raise ValueError(f"Batch uploads are limited to {max_rows} patient rows.")
+
+        rows = []
+        for position in range(len(frame)):
+            try:
+                prepared, supplied = self._prepare(frame.iloc[[position]])
+            except ValueError as exc:
+                raise ValueError(f"Row {position + 1}: {exc}") from exc
+            classification = self._classification_summary(prepared)
+            survival = self._survival_summary(prepared)
+            patient_id = (
+                str(frame.iloc[position]["patient_id"])
+                if "patient_id" in frame.columns and pd.notna(frame.iloc[position]["patient_id"])
+                else f"row_{position + 1}"
+            )
+            rows.append({
+                "row": position + 1,
+                "patient_id": patient_id,
+                "classifier_score_percent": classification["risk_percent"],
+                "classifier_score": round(classification["risk_score"], 8),
+                "score_class": classification["risk_class"],
+                "features_supplied": supplied,
+                "features_expected": len(self.features),
+                "cox_dfs_event_risk_1y_percent": round(survival["cox_event_risk_1y"] * 100, 2),
+                "cox_dfs_event_risk_3y_percent": round(survival["cox_event_risk_3y"] * 100, 2),
+                "cox_dfs_event_risk_5y_percent": round(survival["cox_event_risk_5y"] * 100, 2),
+                "estimated_median_dfs_days": survival["estimated_median_dfs_days"],
+            })
+        return pd.DataFrame(rows)
 
 
 _PREDICTOR = None
