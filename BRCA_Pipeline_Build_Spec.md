@@ -50,7 +50,8 @@ brca_metastasis_project/
 │   ├── utils/
 │   │   ├── io_utils.py           # parquet I/O, dtype downcasting helpers
 │   │   ├── hardware_guard.py     # prints estimated RAM/time before a step runs
-│   │   └── pipeline_nav.py       # "what to run next" logging, called by every script
+│   │   ├── pipeline_nav.py       # "what to run next" logging, called by every script
+│   │   └── gdc_client.py         # tested Python acquisition route (GDC + cBioPortal)
 │   ├── download_tcga_data.R
 │   ├── preprocess_cnv.py
 │   ├── preprocess_rnaseq.py
@@ -107,7 +108,7 @@ matplotlib>=3.7
 seaborn>=0.12
 plotly>=5.15
 pyarrow>=12.0
-xgboost>=2.0
+xgboost>=2.0,<3.1  # SHAP 0.49 TreeExplainer is incompatible with XGBoost 3.1+ vector base_score serialization
 lightgbm>=4.0
 shap>=0.44
 lifelines>=0.27
@@ -117,6 +118,8 @@ gdown>=4.7
 joblib>=1.3
 tqdm>=4.66
 pytest>=7.4
+requests>=2.31
+PyYAML>=6.0
 ```
 
 **`environment.yml`**:
@@ -180,7 +183,7 @@ updated to match, everywhere).
 | `ER_status`, `PR_status`, `HER2_status` | category (`Positive`/`Negative`/`Unknown`) | |
 | `PAM50` | category | `LumA`/`LumB`/`Her2`/`Basal`/`Normal` |
 | `TNBC_flag` | int8 (0/1) | derived: ER−/PR−/HER2− |
-| `metastasis_event` | int8 (0/1) | binary label |
+| `metastasis_event` | int8 (0/1) | PanCanAtlas DFS event; recurrence/progression proxy, not strictly distant metastasis |
 | `time_to_event` | float32 | days; used by survival models |
 | `age_at_diagnosis`, other clinical covariates | float32 / category | as available |
 
@@ -226,13 +229,22 @@ what comes next — the terminal should tell them.
 
 ### PHASE 1 — Data Acquisition & Integration
 
-**`src/download_tcga_data.R`** *(instructor / Path B only)*
+**`src/utils/gdc_client.py`** *(tested builder / Path B route)*
+- Inputs: none (GDC and cBioPortal APIs; GitHub LFS datahub mirror for RPPA)
+- Outputs: primary-tumor CNV and RNA-Seq files plus manifests, clinical parquet sources,
+  and RPPA under `data/raw/`
+- Must restrict both GDC assays to `Primary Tumor`; matched normal aliquots must never be
+  averaged into tumor profiles
+- Downloads are cached, resumable, checksum-verified, and bounded by configurable workers
+
+**`src/download_tcga_data.R`** *(instructor reference only)*
 - Inputs: none (hits GDC + TCGAbiolinks directly)
-- Outputs: raw CNV segment file, RNA-Seq STAR counts, clinical CSV, subtype CSV under `data/raw/`
+- Outputs: reference CNV, RNA-Seq, clinical, and subtype objects under `data/raw/r_reference/`
 - Must implement: `GDCquery`/`GDCdownload` for CNV (Masked Copy Number Segment, DNAcopy
   workflow) and RNA-Seq (STAR Counts); `GDCquery_clinic('TCGA-BRCA','clinical')`;
   `TCGAquery_subtype(tumor='BRCA')` for ER/PR/HER2/PAM50
-- Acceptance check: row counts land near guide estimates (CNV ~1,080, RNA-seq/clinical ~1,100)
+- Acceptance check: primary-tumor manifests land near verified counts (CNV 1,106 files /
+  1,096 cases; RNA-Seq 1,111 files / 1,095 cases; clinical ~1,100)
 
 **`src/preprocess_cnv.py`**
 - Input: raw CNV segment file
@@ -390,7 +402,7 @@ what comes next — the terminal should tell them.
 ## 5. Execution Order / Dependency Graph
 
 ```
-Phase 1:  download_tcga_data.R (instructor)
+Phase 1:  gdc_client.py --fetch (tested builder route)
              │
              ▼  (or fetch_staged_package.sh, student default)
           preprocess_cnv.py ──┐
@@ -498,7 +510,7 @@ Python environment being active.
 Lives at the repo root, not inside `scripts/`, so it's the obvious "run everything" entry
 point. It does not reimplement any logic — it calls the exact same phase-level
 orchestrators a student already ran by hand (`fetch_staged_package.sh` or
-`download_tcga_data.R` → `run_preprocessing_pipeline.sh` → `run_phase2_complete.py` →
+`gdc_client.py --fetch` → `run_preprocessing_pipeline.sh` → `run_phase2_complete.py` →
 `run_phase3_complete.py`), each wrapped in a labeled banner with per-phase timing, so
 running it end-to-end is visibly "the same steps, chained."
 

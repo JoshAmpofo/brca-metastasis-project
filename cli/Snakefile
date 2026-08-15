@@ -1,2 +1,56 @@
-# Snakemake rules mirroring Phases 1-3 for reproducible re-runs.
-# TODO: define rule download, rule preprocess, rule integrate, rule phase2, rule phase3.
+# Snakemake rules mirroring the tested Path B builder flow through Phase 3.
+
+configfile: "config/config.yaml"
+
+rule all:
+    input:
+        "data/processed/brca_integrated_v1.parquet",
+        "data/processed/selected_features.json",
+        "models/best_classifier.joblib",
+        "models/cox_model.joblib",
+        "models/shap_explainer.joblib",
+        "models/metrics.json",
+
+
+rule acquire_primary_tumor_data:
+    output:
+        cnv="data/raw/cnv/_manifest.parquet",
+        rna="data/raw/rnaseq/_manifest.parquet",
+        clinical="data/raw/clinical/pancan_clinical.parquet",
+        rppa="data/raw/proteomics/data_rppa.txt",
+    shell:
+        "python src/utils/gdc_client.py --fetch"
+
+
+rule preprocess_and_integrate:
+    input:
+        rules.acquire_primary_tumor_data.output
+    output:
+        integrated="data/processed/brca_integrated_v1.parquet",
+        qc="data/results/tables/qc_report.md",
+    shell:
+        "bash scripts/run_preprocessing_pipeline.sh --path-b"
+
+
+rule phase2_discovery_and_selection:
+    input:
+        rules.preprocess_and_integrate.output.integrated
+    output:
+        selected="data/processed/selected_features.json",
+        split="data/processed/model_split.json",
+        differential="data/results/tables/cnv_differential_results.parquet",
+    shell:
+        "python src/run_phase2_complete.py"
+
+
+rule phase3_modeling:
+    input:
+        rules.phase2_discovery_and_selection.output.selected,
+        rules.phase2_discovery_and_selection.output.split,
+    output:
+        classifier="models/best_classifier.joblib",
+        cox="models/cox_model.joblib",
+        shap="models/shap_explainer.joblib",
+        metrics="models/metrics.json",
+    shell:
+        "python src/run_phase3_complete.py"

@@ -61,6 +61,15 @@ def resolve_path(relative: str | os.PathLike) -> Path:
     return p if p.is_absolute() else project_root() / p
 
 
+def display_path(path: str | os.PathLike) -> Path:
+    """Prefer a repo-relative display path, while supporting absolute test/config paths."""
+    p = Path(path)
+    try:
+        return p.relative_to(project_root())
+    except ValueError:
+        return p
+
+
 def is_feature_column(name: str) -> bool:
     return name.startswith(FEATURE_PREFIXES)
 
@@ -112,6 +121,24 @@ def assert_required_columns(df: pd.DataFrame, required: list[str]) -> None:
         )
 
 
+def benjamini_hochberg(pvalues) -> np.ndarray:
+    """Benjamini-Hochberg adjusted q-values, preserving NaN positions."""
+    p = np.asarray(pvalues, dtype="float64")
+    q = np.full(p.shape, np.nan, dtype="float64")
+    finite = np.isfinite(p)
+    values = p[finite]
+    if not len(values):
+        return q
+    order = np.argsort(values)
+    ranked = values[order]
+    adjusted = ranked * len(ranked) / np.arange(1, len(ranked) + 1)
+    adjusted = np.minimum.accumulate(adjusted[::-1])[::-1]
+    restored = np.empty_like(adjusted)
+    restored[order] = np.clip(adjusted, 0, 1)
+    q[finite] = restored
+    return q
+
+
 def read_parquet(path: str | os.PathLike, columns: list[str] | None = None) -> pd.DataFrame:
     """Read a processed parquet table, with a clear message when the producer never ran."""
     p = resolve_path(path)
@@ -137,7 +164,7 @@ def write_parquet(df: pd.DataFrame, path: str | os.PathLike, index: bool = False
     gc.collect()
 
     size_mb = p.stat().st_size / 1e6
-    print(f"[io] wrote {p.relative_to(project_root())}  "
+    print(f"[io] wrote {display_path(p)}  "
           f"({len(df):,} rows x {len(df.columns):,} cols, {size_mb:.1f} MB)")
     return p
 
@@ -147,7 +174,7 @@ def write_json(obj, path: str | os.PathLike) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "w") as fh:
         json.dump(obj, fh, indent=2, default=_json_default)
-    print(f"[io] wrote {p.relative_to(project_root())}")
+    print(f"[io] wrote {display_path(p)}")
     return p
 
 

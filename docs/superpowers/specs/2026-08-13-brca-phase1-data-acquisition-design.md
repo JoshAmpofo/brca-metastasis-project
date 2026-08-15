@@ -1,7 +1,7 @@
 # BRCA Pipeline — Phase 1 Data Acquisition & Integration: Design
 
 **Date:** 2026-08-13
-**Status:** Approved (build paused before implementation)
+**Status:** Implemented and validated on full real data (2026-08-15)
 **Scope:** Phase 1 only, plus environment setup. Phases 2–5 explicitly out of scope.
 **Parent spec:** `BRCA_Pipeline_Build_Spec.md` (source of truth for the overall pipeline)
 **Companion:** `BRCA_Research_Implementation_Guide.docx`
@@ -58,7 +58,7 @@ commonly pin below numpy 2.4).
 | Endpoint | Result |
 |---|---|
 | GDC API `/status` | 200 |
-| GDC BRCA Masked Copy Number Segment query | 200, **2229 files** |
+| GDC BRCA Masked Copy Number Segment query | 200, **2229 unfiltered files; 1106 Primary Tumor files** |
 | cBioPortal REST `/api/studies/brca_tcga_pan_can_atlas_2018` | 200 |
 | cBioPortal S3 datahub (`.tar.gz` and direct `data_rppa.txt`) | **403 — blocked** |
 | GitHub LFS datahub mirror `data_rppa.txt` | 200, 2,104,426 bytes |
@@ -170,7 +170,7 @@ real-world source.
 | Section 3 column | Verified source | Transform |
 |---|---|---|
 | `patient_id` | all sources | TCGA barcode truncated to first 3 segments (`TCGA-XX-XXXX`) |
-| `cnv_<gene>` | GDC Masked Copy Number Segment (2229 files, DNAcopy) | segment→gene coordinate lookup, per-patient aggregation, float32 |
+| `cnv_<gene>` | GDC Primary Tumor Masked Copy Number Segment (1106 files, DNAcopy) | segment→gene coordinate lookup, per-patient aggregation, float32 |
 | `expr_<gene>` | GDC STAR Counts | CPM → log2(x+1) → near-zero-variance filter, float32 |
 | `prot_<antibody>` | datahub `data_rppa.txt` (LFS mirror) | barcode reconciliation → `patient_id`, float32 |
 | `ER_status` | legacy `brca_tcga` `ER_STATUS_BY_IHC` | → category Positive/Negative/Unknown |
@@ -335,9 +335,8 @@ says is expected).
 
 ## 12. Next Step On Resume
 
-Build is paused before implementation. On resume: create the `brca_cnv` environment (D2),
-then implement in the Section 6.2 order, starting with the three utility modules — those
-have no data dependency and everything else imports them.
-
-Re-ground on Section 5 (Resolved Data Contract) of *this* document rather than Section 3 of
-the parent spec, since this one reflects verified sources.
+Phase 1 passed its full real-data gate: 1,106 Primary Tumor CNV files, 1,111 Primary
+Tumor RNA-Seq files, a 750-patient four-assay labeled cohort (64 DFS events), 27,539
+variables, passing contract tests, QC artifacts, and a checksum-verified staged release
+package. Continue with Phase 2 CNV discovery and feature selection from
+`data/processed/brca_integrated_v1.parquet`.

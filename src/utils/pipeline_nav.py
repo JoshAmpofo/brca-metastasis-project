@@ -15,7 +15,7 @@ import os
 
 PIPELINE_STEPS = [
     {"n": 1,  "script": "scripts/fetch_staged_package.sh",         "path": "A",    "phase": 1, "label": "Fetch the pre-integrated dataset"},
-    {"n": 1,  "script": "src/download_tcga_data.R",                "path": "B",    "phase": 1, "label": "[Path B] Download raw TCGA-BRCA data"},
+    {"n": 1,  "script": "src/utils/gdc_client.py",                 "path": "B",    "phase": 1, "label": "[Path B] Download raw Primary Tumor data", "command": "python src/utils/gdc_client.py --fetch"},
     {"n": 2,  "script": "src/preprocess_cnv.py",                   "path": "B",    "phase": 1, "label": "[Path B] Process CNV segments"},
     {"n": 3,  "script": "src/preprocess_rnaseq.py",                "path": "B",    "phase": 1, "label": "[Path B] Normalize RNA-Seq counts"},
     {"n": 4,  "script": "src/preprocess_clinical.py",              "path": "B",    "phase": 1, "label": "[Path B] Extract clinical/subtype features"},
@@ -43,7 +43,7 @@ def _find(current: str):
     return None
 
 
-def announce_next(current_file: str) -> None:
+def announce_next(current_file: str, succeeded: bool = True) -> None:
     """Call as the final action of any phase script, passing __file__ (or a path string
     for non-Python callers via _pipeline_nav.sh)."""
     current = os.path.relpath(current_file).replace(os.sep, "/")
@@ -51,6 +51,16 @@ def announce_next(current_file: str) -> None:
     print("\n" + "=" * 60)
     if step is None:
         print(f"[pipeline_nav] '{current}' is not in PIPELINE_STEPS -- nothing to announce.")
+        print("=" * 60 + "\n")
+        return
+
+    if not succeeded:
+        runner = "python" if step["script"].endswith(".py") else (
+            "bash" if step["script"].endswith(".sh") else "Rscript"
+        )
+        retry_command = step.get("command", f"{runner} {step['script']}")
+        print(f"FAILED  Step {step['n']}: {step['label']}  (Phase {step['phase']})")
+        print(f"NEXT    Fix the error above, then retry: {retry_command}")
         print("=" * 60 + "\n")
         return
 
@@ -85,7 +95,8 @@ def announce_next(current_file: str) -> None:
             "bash" if nxt["script"].endswith(".sh") else "Rscript"
         )
         launch_note = " (then: flask run)" if nxt["script"] == "app/app.py" else ""
-        print(f"NEXT  {runner} {nxt['script']}{launch_note}  -- {nxt['label']}")
+        command = nxt.get("command", f"{runner} {nxt['script']}")
+        print(f"NEXT  {command}{launch_note}  -- {nxt['label']}")
     print("=" * 60 + "\n")
 
 

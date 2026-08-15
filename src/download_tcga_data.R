@@ -1,24 +1,76 @@
-# INSTRUCTOR / PATH B ONLY.
+# INSTRUCTOR / LEGACY PATH B REFERENCE.
 #
-# Purpose: Download raw TCGA-BRCA CNV, RNA-Seq, clinical, and subtype data via
-# TCGAbiolinks. Outputs land in data/raw/{cnv,rnaseq,clinical}/.
+# The tested, interoperable acquisition route is:
+#   python src/utils/gdc_client.py --fetch
 #
-# Must implement:
-#   - GDCquery + GDCdownload for CNV (Masked Copy Number Segment, DNAcopy workflow)
-#   - GDCquery + GDCdownload for RNA-Seq (Gene Expression Quantification, STAR - Counts)
-#   - GDCquery_clinic('TCGA-BRCA', 'clinical')
-#   - TCGAquery_subtype(tumor = 'BRCA')  # ER/PR/HER2/PAM50
-#
-# Acceptance check: row counts near CNV ~1080, RNA-seq/clinical ~1100.
-#
-# See BRCA_Pipeline_Build_Spec.md, Section 4 (Phase 1), for full detail.
-# This is the only script in the pipeline not using pipeline_nav.py (a single
-# instructor-only R script isn't worth a cross-language dependency) -- print the
-# equivalent message directly as the final action instead:
-#
-#   cat("\n============================================================\n")
-#   cat("DONE: Raw TCGA-BRCA data downloaded to data/raw/\n")
-#   cat("NEXT  python src/preprocess_cnv.py  -- Process CNV segments\n")
-#   cat("============================================================\n")
+# This implementation is retained for instructors who need Bioconductor objects. Its
+# output layout differs from the Python fetcher's per-file manifests, so it is not called
+# by run_full_pipeline.sh.
 
-stop("Not yet implemented")
+required <- c("TCGAbiolinks", "SummarizedExperiment")
+missing <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing)) {
+  stop(
+    "Missing R packages: ", paste(missing, collapse = ", "),
+    ". Install with BiocManager::install(c('TCGAbiolinks','SummarizedExperiment'))."
+  )
+}
+
+suppressPackageStartupMessages({
+  library(TCGAbiolinks)
+  library(SummarizedExperiment)
+})
+
+announce_next <- function() {
+  cat("\n============================================================\n")
+  cat("DONE  Raw TCGA-BRCA reference data written under data/raw/r_reference/\n")
+  cat("NEXT  For the interoperable pipeline route, run:\n")
+  cat("      python src/utils/gdc_client.py --fetch\n")
+  cat("============================================================\n")
+}
+
+main <- function() {
+  on.exit(announce_next(), add = TRUE)
+  root <- file.path("data", "raw", "r_reference")
+  dir.create(root, recursive = TRUE, showWarnings = FALSE)
+
+  message("[R fetch] Primary Tumor CNV segments")
+  cnv_query <- GDCquery(
+    project = "TCGA-BRCA",
+    data.category = "Copy Number Variation",
+    data.type = "Masked Copy Number Segment",
+    workflow.type = "DNAcopy",
+    sample.type = "Primary Tumor"
+  )
+  GDCdownload(cnv_query, directory = file.path(root, "gdc"))
+  cnv <- GDCprepare(cnv_query, directory = file.path(root, "gdc"))
+  write.table(
+    as.data.frame(cnv), file.path(root, "cnv_segments.tsv"),
+    sep = "\t", quote = FALSE, row.names = FALSE
+  )
+
+  message("[R fetch] Primary Tumor RNA-Seq STAR counts")
+  rna_query <- GDCquery(
+    project = "TCGA-BRCA",
+    data.category = "Transcriptome Profiling",
+    data.type = "Gene Expression Quantification",
+    workflow.type = "STAR - Counts",
+    sample.type = "Primary Tumor"
+  )
+  GDCdownload(rna_query, directory = file.path(root, "gdc"))
+  rna <- GDCprepare(rna_query, directory = file.path(root, "gdc"))
+  saveRDS(rna, file.path(root, "rnaseq_star_counts.rds"))
+
+  message("[R fetch] GDC clinical and BRCA subtype tables")
+  clinical <- GDCquery_clinic(project = "TCGA-BRCA", type = "clinical")
+  subtype <- TCGAquery_subtype(tumor = "BRCA")
+  write.csv(clinical, file.path(root, "gdc_clinical.csv"), row.names = FALSE)
+  write.csv(subtype, file.path(root, "brca_subtype.csv"), row.names = FALSE)
+
+  message(
+    "[R fetch] complete: CNV rows=", nrow(as.data.frame(cnv)),
+    ", RNA samples=", ncol(rna), ", clinical patients=", nrow(clinical)
+  )
+}
+
+main()

@@ -16,6 +16,12 @@
 set -euo pipefail
 START_TIME=$(date +%s)
 
+if ! python -c 'import lightgbm, pyarrow, shap, xgboost' >/dev/null 2>&1; then
+  echo "ERROR: Required Python packages are unavailable in the active environment." >&2
+  echo "Activate the project environment first: conda activate brca_cnv" >&2
+  exit 1
+fi
+
 PATH_MODE="A"
 SKIP_FETCH=false
 GPU_FLAG=""
@@ -43,15 +49,19 @@ if [ "$SKIP_FETCH" = false ]; then
     banner "PHASE 1a -- Fetching staged dataset (Path A, default)"
     bash scripts/fetch_staged_package.sh
   else
-    banner "PHASE 1a -- Downloading raw TCGA-BRCA data (Path B, optional)"
-    Rscript src/download_tcga_data.R
+    banner "PHASE 1a -- Downloading raw TCGA-BRCA data (Path B, builder route)"
+    python src/utils/gdc_client.py --fetch
   fi
 else
   echo "Skipping data fetch/download (--skip-fetch passed)"
 fi
 
 banner "PHASE 1b -- Preprocessing & QC"
-bash scripts/run_preprocessing_pipeline.sh
+if [ "$PATH_MODE" = "A" ]; then
+  bash scripts/run_preprocessing_pipeline.sh --path-a
+else
+  bash scripts/run_preprocessing_pipeline.sh --path-b
+fi
 echo "Phase 1 complete in $(( $(date +%s) - phase_start ))s"
 
 phase_start=$(date +%s)

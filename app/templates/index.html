@@ -1,1 +1,75 @@
-<!-- TODO: upload form + results display -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BRCA DFS Risk Explorer</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <p class="eyebrow">TCGA-BRCA · multi-omics research prototype</p>
+      <h1>BRCA DFS Risk Explorer</h1>
+      <p class="lede">Upload one patient feature row to inspect the model score, local SHAP contributors, and Cox-model trajectory.</p>
+    </header>
+
+    <aside class="warning"><strong>Not for clinical use.</strong> {{ limitation }}</aside>
+
+    <section class="panel upload-panel">
+      <div>
+        <h2>Score one patient</h2>
+        <p>The CSV may contain any subset of selected features; absent values are median-imputed by the frozen pipeline.</p>
+      </div>
+      <form method="post" enctype="multipart/form-data">
+        <label for="patient_csv">Patient feature CSV</label>
+        <input id="patient_csv" name="patient_csv" type="file" accept=".csv,text/csv" required>
+        <button type="submit">Generate research score</button>
+        <a class="template-link" href="{{ url_for('feature_template') }}">Download feature template</a>
+      </form>
+      {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    </section>
+
+    {% if result %}
+    <section class="results-grid">
+      <article class="panel score-card">
+        <p class="eyebrow">{{ result.model }} classifier</p>
+        <div class="score">{{ result.risk_percent }}<span>%</span></div>
+        <p class="risk-class">{{ result.risk_class|upper }} model score</p>
+        <dl>
+          <div><dt>Decision threshold</dt><dd>{{ "%.3f"|format(result.decision_threshold) }}</dd></div>
+          <div><dt>Features supplied</dt><dd>{{ result.features_supplied }} / {{ result.features_expected }}</dd></div>
+          <div><dt>Held-out AUC</dt><dd>{{ "%.3f"|format(result.held_out_auc_roc) }}</dd></div>
+        </dl>
+      </article>
+
+      <article class="panel trajectory-card">
+        <h2>Estimated DFS-event trajectory</h2>
+        <svg viewBox="0 0 620 240" role="img" aria-label="Estimated cumulative DFS-event risk over time">
+          <line x1="30" y1="210" x2="590" y2="210" class="axis" />
+          <line x1="30" y1="30" x2="30" y2="210" class="axis" />
+          <polyline points="{{ result.trajectory_points }}" class="curve" />
+          <text x="310" y="235" text-anchor="middle">Days since baseline</text>
+          <text x="8" y="120" transform="rotate(-90 8 120)" text-anchor="middle">Estimated event risk</text>
+        </svg>
+        <p>At {{ result.trajectory_last.days|round|int }} days: <strong>{{ (result.trajectory_last.estimated_event_risk * 100)|round(1) }}%</strong> estimated cumulative event risk.</p>
+      </article>
+    </section>
+
+    <section class="panel explanation-card">
+      <h2>Top local SHAP contributors</h2>
+      <p>Bar length is relative within this prediction; red raises and blue lowers the model score.</p>
+      <div class="shap-list">
+        {% for item in result.top_contributors %}
+        <div class="shap-row">
+          <code>{{ item.feature }}</code>
+          <div class="bar-track"><span class="bar {{ 'up' if item.shap_value >= 0 else 'down' }}" style="width: {{ item.bar_width }}%"></span></div>
+          <span class="shap-value">{{ "%+.4f"|format(item.shap_value) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>

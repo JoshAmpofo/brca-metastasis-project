@@ -36,6 +36,7 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from io_utils import load_config, project_root, resolve_path  # noqa: E402
+from pipeline_nav import announce_next  # noqa: E402
 
 CHUNK = 1 << 20  # 1 MiB streaming chunks — never load a download fully into memory
 TIMEOUT = 60
@@ -172,17 +173,29 @@ def gdc_download_file(file_id: str, dest: Path, md5: str | None = None,
         return dest
 
     tmp = dest.with_suffix(dest.suffix + ".part")
-    resp = _request("GET", f"{base}/data/{file_id}", session=session, stream=True)
-    with open(tmp, "wb") as fh:
-        for block in resp.iter_content(CHUNK):
-            if block:
-                fh.write(block)
-    tmp.replace(dest)
+    last = None
+    for attempt in range(1, RETRIES + 1):
+        tmp.unlink(missing_ok=True)
+        try:
+            resp = _request("GET", f"{base}/data/{file_id}", session=session, stream=True)
+            with open(tmp, "wb") as fh:
+                for block in resp.iter_content(CHUNK):
+                    if block:
+                        fh.write(block)
+            if md5 and not _sha_ok(tmp, md5):
+                raise AcquisitionError(f"md5 mismatch for streamed file {file_id}")
+            tmp.replace(dest)
+            return dest
+        except (requests.RequestException, OSError, AcquisitionError) as exc:
+            last = f"{type(exc).__name__}: {exc}"
+            tmp.unlink(missing_ok=True)
+            if attempt < RETRIES:
+                wait = BACKOFF * attempt
+                print(f"[gdc] stream retry {attempt}/{RETRIES - 1} in {wait}s "
+                      f"({last}) — {file_id}")
+                time.sleep(wait)
 
-    if md5 and not _sha_ok(dest, md5):
-        dest.unlink(missing_ok=True)
-        raise AcquisitionError(f"md5 mismatch for {file_id}; deleted partial {dest.name}")
-    return dest
+    raise AcquisitionError(f"stream for {file_id} failed after {RETRIES} attempts: {last}")
 
 
 def gdc_download_many(manifest: pd.DataFrame, out_dir: Path, max_samples: int | None = None,
@@ -202,23 +215,45 @@ def gdc_download_many(manifest: pd.DataFrame, out_dir: Path, max_samples: int | 
         work = work[work["submitter_id"].isin(keep)]
         print(f"[gdc] max_samples={max_samples} -> {len(work)} files / {len(keep)} patients")
 
-    sess = _session()
-    paths: list[str | None] = []
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import threading
+
+    workers = max(1, int(cfg.get("acquisition", {}).get("download_workers", 4)))
+    thread_state = threading.local()
+    paths: list[str | None] = [None] * len(work)
     total = len(work)
     cached = 0
-    for i, row in enumerate(work.itertuples(index=False), start=1):
+
+    def download_one(position, row):
         dest = out_dir / f"{row.file_id}__{row.file_name}"
         was_cached = _sha_ok(dest, row.md5sum)
         try:
-            gdc_download_file(row.file_id, dest, row.md5sum, session=sess, cfg=cfg)
-            paths.append(str(dest))
-            cached += int(was_cached)
+            if not hasattr(thread_state, "session"):
+                thread_state.session = _session()
+            gdc_download_file(
+                row.file_id, dest, row.md5sum, session=thread_state.session, cfg=cfg
+            )
+            return position, str(dest), was_cached, None
         except AcquisitionError as exc:
-            # One bad file must not abandon a multi-hour cohort download.
-            print(f"[gdc] SKIP {row.file_id}: {exc}")
-            paths.append(None)
-        if i % 50 == 0 or i == total:
-            print(f"[gdc] {i}/{total} files ({cached} from cache)")
+            return position, None, was_cached, f"{row.file_id}: {exc}"
+
+    print(f"[gdc] verifying/downloading with {workers} bounded workers")
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {
+            pool.submit(download_one, position, row): position
+            for position, row in enumerate(work.itertuples(index=False))
+        }
+        completed = 0
+        for future in as_completed(futures):
+            position, local_path, was_cached, error = future.result()
+            paths[position] = local_path
+            cached += int(was_cached and local_path is not None)
+            completed += 1
+            if error:
+                # One bad file must not abandon a multi-hour cohort download.
+                print(f"[gdc] SKIP {error}")
+            if completed % 50 == 0 or completed == total:
+                print(f"[gdc] {completed}/{total} files ({cached} from cache)")
 
     work["local_path"] = paths
     ok = work["local_path"].notna().sum()
@@ -382,20 +417,185 @@ def datahub_file(study_id: str, filename: str, cfg: dict | None = None,
     return dest
 
 
+def gene_annotation(cfg: dict | None = None) -> pd.DataFrame:
+    """GRCh38 gene coordinates for segment->gene mapping, as a cached parquet.
+
+    Pinned to GENCODE v36 deliberately: that is the exact gene model GDC's STAR Counts
+    files declare (`# gene-model: GENCODE v36`), so CNV gene symbols and expression gene
+    symbols come from one reference instead of two that drift apart.
+    """
+    cfg = cfg or load_config()
+    cache = resolve_path(cfg["acquisition"]["cache_dir"]) / "gencode_v36_genes.parquet"
+    if cache.exists():
+        return pd.read_parquet(cache)
+
+    url = ("https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_36/"
+           "gencode.v36.basic.annotation.gtf.gz")
+    gtf = cache.parent / "gencode.v36.basic.annotation.gtf.gz"
+    gtf.parent.mkdir(parents=True, exist_ok=True)
+    if not gtf.exists():
+        print(f"[gencode] downloading v36 annotation ({url.rsplit('/', 1)[-1]})")
+        resp = _request("GET", url, stream=True)
+        tmp = gtf.with_suffix(gtf.suffix + ".part")
+        with open(tmp, "wb") as fh:
+            for block in resp.iter_content(CHUNK):
+                if block:
+                    fh.write(block)
+        tmp.replace(gtf)
+
+    import gzip
+    import re
+
+    rows = []
+    gene_name_re = re.compile(r'gene_name "([^"]+)"')
+    gene_type_re = re.compile(r'gene_type "([^"]+)"')
+    with gzip.open(gtf, "rt") as fh:
+        for line in fh:
+            if line.startswith("#"):
+                continue
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 9 or parts[2] != "gene":
+                continue
+            match = gene_name_re.search(parts[8])
+            if not match:
+                continue
+            type_match = gene_type_re.search(parts[8])
+            rows.append({
+                "gene_name": match.group(1),
+                "gene_type": type_match.group(1) if type_match else "unknown",
+                "chrom": parts[0].replace("chr", ""),
+                "start": int(parts[3]),
+                "end": int(parts[4]),
+            })
+
+    genes = pd.DataFrame(rows)
+    # Collapse duplicate symbols (same name on multiple contigs) to their widest span so
+    # each gene maps to exactly one interval.
+    genes = (genes.groupby(["gene_name", "gene_type", "chrom"], as_index=False)
+                  .agg(start=("start", "min"), end=("end", "max")))
+    genes = genes.drop_duplicates(subset="gene_name", keep="first")
+    genes.to_parquet(cache, index=False)
+    print(f"[gencode] {len(genes):,} genes cached -> {cache.name}")
+    return genes
+
+
+def fetch_all(max_samples: int | None = None, cfg: dict | None = None) -> dict:
+    """Acquire every Phase 1 raw input. The only step in the pipeline that touches the network.
+
+    Writes a manifest parquet per assay alongside the payloads so the preprocess_* scripts
+    can map local files back to patients without re-querying the API.
+    """
+    cfg = cfg or load_config()
+    acq = cfg["acquisition"]
+    raw = resolve_path(cfg["paths"]["raw_dir"])
+    if max_samples is None:
+        max_samples = acq.get("max_samples")
+
+    out: dict[str, object] = {}
+    sample_type = acq.get("sample_type", "Primary Tumor")
+    sample_filter = [{
+        "op": "in",
+        "content": {"field": "cases.samples.sample_type", "value": [sample_type]},
+    }]
+
+    print(f"\n[fetch] 1/5 CNV segments (Masked Copy Number Segment, DNAcopy; {sample_type})")
+    cnv = gdc_query_files(
+        "Masked Copy Number Segment", workflow_type="DNAcopy",
+        extra_filters=sample_filter, cfg=cfg,
+    )
+    cnv["sample_type"] = sample_type
+    cnv = gdc_download_many(cnv, raw / "cnv", max_samples=max_samples, cfg=cfg)
+    cnv.to_parquet(raw / "cnv" / "_manifest.parquet", index=False)
+    out["cnv_files"] = int(cnv["local_path"].notna().sum())
+
+    print(f"\n[fetch] 2/5 RNA-Seq STAR Counts ({sample_type})")
+    rna = gdc_query_files(
+        "Gene Expression Quantification", workflow_type="STAR - Counts",
+        extra_filters=sample_filter, cfg=cfg,
+    )
+    rna["sample_type"] = sample_type
+    rna = gdc_download_many(rna, raw / "rnaseq", max_samples=max_samples, cfg=cfg)
+    rna.to_parquet(raw / "rnaseq" / "_manifest.parquet", index=False)
+    out["rnaseq_files"] = int(rna["local_path"].notna().sum())
+
+    print("\n[fetch] 3/5 GDC clinical (age, stage)")
+    gdc_clin = gdc_clinical(cfg=cfg)
+    (raw / "clinical").mkdir(parents=True, exist_ok=True)
+    gdc_clin.to_parquet(raw / "clinical" / "gdc_clinical.parquet", index=False)
+    out["gdc_clinical"] = len(gdc_clin)
+
+    print("\n[fetch] 4/5 cBioPortal clinical (DFS + subtype, then IHC receptors)")
+    pancan = cbioportal_clinical(
+        acq["studies"]["pancan"], ["DFS_STATUS", "DFS_MONTHS", "SUBTYPE"], cfg=cfg
+    )
+    pancan.to_parquet(raw / "clinical" / "pancan_clinical.parquet", index=False)
+    out["pancan_clinical"] = len(pancan)
+
+    # ER/PR/HER2 exist only in the legacy study; PanCanAtlas exposes none of them.
+    legacy = cbioportal_clinical(
+        acq["studies"]["legacy"], ["ER_STATUS_BY_IHC", "PR_STATUS_BY_IHC", "IHC_HER2"], cfg=cfg
+    )
+    legacy.to_parquet(raw / "clinical" / "legacy_clinical.parquet", index=False)
+    out["legacy_clinical"] = len(legacy)
+
+    print("\n[fetch] 5/5 RPPA proteomics (datahub LFS mirror)")
+    rppa = datahub_file(acq["studies"]["pancan"], "data_rppa.txt", cfg=cfg)
+    dest = raw / "proteomics" / "data_rppa.txt"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not dest.exists():
+        dest.write_bytes(rppa.read_bytes())
+    out["rppa_bytes"] = dest.stat().st_size
+
+    print("\n[fetch] summary: " + ", ".join(f"{k}={v}" for k, v in out.items()))
+    return out
+
+
 def main():
-    """Verify every endpoint this pipeline depends on, without downloading the cohort."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="BRCA Phase 1 data acquisition (all network I/O)")
+    parser.add_argument("--check", action="store_true",
+                        help="probe every endpoint without downloading the cohort")
+    parser.add_argument("--fetch", action="store_true", help="download all Phase 1 raw inputs")
+    parser.add_argument("--max-samples", type=int, default=None,
+                        help="cap distinct patients (smoke runs); overrides config")
+    args = parser.parse_args()
+
     cfg = load_config()
     acq = cfg["acquisition"]
+
+    if args.fetch:
+        try:
+            fetch_all(max_samples=args.max_samples, cfg=cfg)
+        except Exception:
+            announce_next(__file__, succeeded=False)
+            raise
+        else:
+            announce_next(__file__)
+        return
+
+    # Default: the cheap endpoint check.
     print("=" * 60)
     print("[gdc_client] endpoint check")
 
     status = _request("GET", f"{acq['gdc_api'].rstrip('/')}/status").json()
     print(f"  GDC status      : {status.get('status')} (data release {status.get('data_release','?')[:40]})")
 
-    cnv = gdc_query_files("Masked Copy Number Segment", workflow_type="DNAcopy", cfg=cfg)
+    sample_type = acq.get("sample_type", "Primary Tumor")
+    sample_filter = [{
+        "op": "in",
+        "content": {"field": "cases.samples.sample_type", "value": [sample_type]},
+    }]
+    cnv = gdc_query_files(
+        "Masked Copy Number Segment", workflow_type="DNAcopy",
+        extra_filters=sample_filter, cfg=cfg,
+    )
     print(f"  CNV files       : {len(cnv)}")
 
-    rna = gdc_query_files("Gene Expression Quantification", workflow_type="STAR - Counts", cfg=cfg)
+    rna = gdc_query_files(
+        "Gene Expression Quantification", workflow_type="STAR - Counts",
+        extra_filters=sample_filter, cfg=cfg,
+    )
     print(f"  RNA-Seq files   : {len(rna)}")
 
     dfs = cbioportal_clinical(acq["studies"]["pancan"], ["DFS_STATUS"], cfg=cfg)

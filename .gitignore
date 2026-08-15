@@ -225,6 +225,7 @@ data/processed/**
 data/results/figures/**
 data/results/tables/**
 data/results/models/**
+data/results/release/**
 models/*.joblib
 models/*.json
 logs/*.log

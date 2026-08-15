@@ -19,11 +19,52 @@ modeling:
   feature_cap: 500
   cv_folds: 5
   random_seed: 42
+  test_size: 0.20
+
+phase2:
+  gain_threshold: 0.3
+  loss_threshold: -0.3
+  fdr_alpha: 0.05
+  min_subtype_class_size: 5
+  correlation_top_n: 250
+  candidate_pool: 1500
+  target_features: 200
+
+phase3:
+  cox_feature_limit: 50
+  shap_max_samples: 200
+  classifier_grids:
+    tier1_4gb:
+      random_forest:
+        n_estimators: [100, 200]
+        max_depth: [5, 10]
+      xgboost:
+        n_estimators: [100, 200]
+        max_depth: [3, 5]
+      lightgbm:
+        n_estimators: [100, 200]
+        num_leaves: [15, 31]
+      mlp:
+        hidden_layer_sizes: [[32], [32, 16]]
+    tier2_16gb:
+      random_forest:
+        n_estimators: [200, 500]
+        max_depth: [10, 20, null]
+      xgboost:
+        n_estimators: [200, 500]
+        max_depth: [3, 5, 8]
+      lightgbm:
+        n_estimators: [200, 500]
+        num_leaves: [15, 31, 63]
+      mlp:
+        hidden_layer_sizes: [[32], [64, 32]]
 
 # Phase 1 acquisition. Provenance lives here as inspectable data rather than logic buried
 # in scripts (design doc Section 5).
 acquisition:
   max_samples: null            # null = unlimited; set to ~50 for smoke runs
+  download_workers: 4          # bounded parallel HTTP streams; low memory, GDC-friendly
+  sample_type: Primary Tumor   # never mix matched normal aliquots into tumor features
   gdc_api: https://api.gdc.cancer.gov
   cbioportal_api: https://www.cbioportal.org/api
   # cBioPortal S3 datahub returns 403; the GitHub LFS mirror serves the same files.
