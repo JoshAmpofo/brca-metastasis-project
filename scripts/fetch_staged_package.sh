@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # STUDENT-SIDE, PATH A (default).
-# Downloads the instructor-published brca_integrated_v1.parquet and verifies its checksum.
+# Downloads the advanced-builder-published brca_integrated_v1.parquet and verifies its checksum.
 # Must exit non-zero with a clear message if the checksum does not match.
 set -euo pipefail
 source "$(dirname "$0")/_pipeline_nav.sh"

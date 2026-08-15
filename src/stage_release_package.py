@@ -1,5 +1,5 @@
 """
-INSTRUCTOR ONLY. Package the integrated dataset for Path A distribution to students.
+ADVANCED-BUILDER ONLY. Package the integrated dataset for Path A distribution to students.
 
 Inputs:
     - data/processed/brca_integrated_v1.parquet

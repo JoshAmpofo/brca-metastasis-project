@@ -1,9 +1,9 @@
-# INSTRUCTOR / LEGACY PATH B REFERENCE.
+# ADVANCED-BUILDER / LEGACY PATH B REFERENCE.
 #
 # The tested, interoperable acquisition route is:
 #   python src/utils/gdc_client.py --fetch
 #
-# This implementation is retained for instructors who need Bioconductor objects. Its
+# This implementation is retained for advanced-builders who need Bioconductor objects. Its
 # output layout differs from the Python fetcher's per-file manifests, so it is not called
 # by run_full_pipeline.sh.
 

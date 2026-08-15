@@ -1,14 +1,35 @@
 # BRCA Multi-Omics Recurrence-Risk Research Pipeline
 
-This repository implements the required CPU path in
-[`BRCA_Pipeline_Build_Spec.md`](BRCA_Pipeline_Build_Spec.md): primary-tumor TCGA-BRCA
-acquisition, multimodal preprocessing, CNV analysis, leakage-controlled feature selection,
-classification and survival modeling, SHAP interpretation, web/CLI prediction tools, and
-publication figures.
-
 > **Research use only.** The modeled outcome is a disease-free-survival proxy covering
 > recurrence or progression (including local recurrence), not a strict distant-metastasis
 > endpoint. Held-out performance does not support clinical use.
+
+## The problem
+
+Breast tumors can be described using copy-number changes, RNA expression, protein abundance,
+and clinical follow-up, but combining these measurements into a reproducible prediction
+workflow is difficult. The data are high-dimensional, assays are incomplete across patients,
+and recurrence or progression events are much rarer than non-events. These conditions make it
+easy to build a model that appears successful during development but fails on unseen patients.
+
+This project asks whether primary-tumor multi-omics measurements from TCGA-BRCA can predict a
+documented disease-free-survival recurrence/progression proxy—and, equally importantly, how
+much confidence that prediction deserves when evaluated honestly.
+
+## The approach
+
+This repository implements the reproducible CPU path described in the
+[`Student Capstone Guide`](docs/STUDENT_CAPSTONE_GUIDE.md). It:
+
+- acquires Primary Tumor data from TCGA and cBioPortal, or downloads a checksum-verified staged
+  dataset for the student route;
+- preprocesses and integrates CNV, RNA-expression, RPPA-protein, and clinical measurements;
+- preserves a fixed held-out patient set while performing feature selection and model-family
+  comparison with the training data;
+- compares classification models, fits a penalized Cox survival model, and uses SHAP to examine
+  model behavior; and
+- exposes the saved models through command-line and Flask interfaces and regenerates documented
+  figures and validation artifacts.
 
 ## Current validated result
 
@@ -24,38 +45,26 @@ publication figures.
 The discrepancy between CV and held-out performance is retained and disclosed; the model
 has not been relabeled, tuned on the test set, or presented as clinically useful.
 
-## Why this result belongs in the capstone
+## Implications for further research
 
-The gap between cross-validation and held-out performance is an intended teaching result,
-not an error students are expected to hide. Real biomedical datasets often combine far more
-candidate measurements than outcome events, incomplete follow-up, heterogeneous assays,
-class imbalance, and imperfect clinical labels. A pipeline can run correctly and still
-produce a model that does not generalize.
+The held-out results indicate that the current molecular feature panel does not generalize
+well enough for clinical prediction. They do not prove that multi-omics data contain no useful
+signal; instead, they identify where a future study needs stronger design and evidence.
 
-Students should finish this project able to explain:
+Further research should prioritize fully nested feature selection, smaller and more stable
+predictor panels, clinical-only baselines, survival-aware modeling, calibration, uncertainty
+estimation, and prespecified evaluation horizons. Any revised model should be frozen before
+assessment in an independent cohort, with careful endpoint and assay harmonization. External
+validation—not additional tuning against the existing held-out set—is the necessary next step
+before discussing clinical utility.
 
-- why 51 training events provide weak support for a 200-feature model;
-- why feature selection performed before cross-validation can inflate internal estimates;
-- why ordinary accuracy is misleading when only a small fraction of patients have events;
-- why an untouched evaluation set must not be used to choose a better-looking algorithm;
-- why a negative result can still be reproducible, informative bioinformatics research.
-
-The required capstone stops at honest evaluation. A possible improvement path—nested feature
-selection, smaller stable panels, clinical baselines, survival-aware modeling, calibration,
-and independent-cohort validation—is described in the
-[`Student Capstone Guide`](docs/STUDENT_CAPSTONE_GUIDE.md). It is an extension roadmap, not a
-promise that a more complicated model will achieve a higher AUC.
-
-For a short guided lesson, open
-[`When a Good CV Score Fails`](lessons/0001-when-a-good-cv-score-fails.html) in a browser.
-
-## Student and instructor tracks
+## Student and advanced-builder tracks
 
 - **Required student track:** use the staged integrated Parquet dataset, run Phases 1–5,
   inspect the held-out results once, and discuss the limitations.
 - **Advanced student extension:** compare clinical-only, omics-only, and combined models
   using nested validation without consulting the held-out set.
-- **Instructor/builder track:** reproduce acquisition and preprocessing from raw TCGA and
+- **Advanced-builder track:** reproduce acquisition and preprocessing from raw TCGA and
   cBioPortal sources.
 - **Future research track:** harmonize and externally validate a transferable model in an
   independent cohort such as METABRIC.
@@ -85,7 +94,39 @@ Run Phase 5 separately after modeling:
 python src/make_manuscript_figures.py
 ```
 
-Path B is the advanced builder route and downloads Primary Tumor samples only:
+### Run the student path one component at a time
+
+Students can bypass the master Bash script and run every required component directly from the
+repository root. Run the commands in this order so that each script receives the artifacts
+created by the preceding step:
+
+```bash
+# Phase 1: staged-data acquisition and quality control
+bash scripts/fetch_staged_package.sh
+python src/build_qc_report.py
+
+# Phase 2: CNV analyses and multimodal feature selection
+python src/phase2_cnv_analysis.py
+python src/phase2_subtype_stratified_analysis.py
+python src/phase2_cnv_gene_correlation.py
+python src/phase2_feature_selection.py
+
+# Phase 3: classification, survival modeling, and interpretation
+python src/phase3_train_classifiers.py
+python src/phase3_survival_analysis.py
+python src/phase3_shap_interpretability.py
+
+# Phase 5 and final validation
+python src/make_manuscript_figures.py
+pytest -q tests/test_data_contracts.py
+```
+
+This route is useful for teaching because students can inspect the new files in `data/`,
+`models/`, and `data/results/` after each command. The phase wrappers
+`src/run_phase2_complete.py` and `src/run_phase3_complete.py` remain available when students
+want fewer commands without returning to the full master script.
+
+Path B is the advanced-builder route and downloads Primary Tumor samples only:
 
 ```bash
 python src/utils/gdc_client.py --fetch
@@ -115,7 +156,7 @@ Preview the commands without running them:
 snakemake -s cli/Snakefile --dry-run --printshellcmds --cores 2
 ```
 
-The instructor/builder can select full raw acquisition explicitly:
+The advanced-builder can select full raw acquisition explicitly:
 
 ```bash
 snakemake -s cli/Snakefile --cores 2 --config data_path=B
@@ -125,7 +166,7 @@ Rule-specific output is retained under `logs/snakemake/`. Snakemake can reuse th
 `brca_cnv` environment, or create the declared environment when invoked with `--use-conda`.
 
 The Google Drive URL and checksum for Path A live in
-[`config/config.yaml`](config/config.yaml). The exact instructor copy and its provenance
+[`config/config.yaml`](config/config.yaml). The exact advanced-builder copy and its provenance
 README are prepared under `data/results/release/`; the 114 MB dataset itself remains outside
 Git and is installed into `data/processed/` for each student.
 
@@ -179,6 +220,31 @@ metrics, and interpretation limitations. The contract suite validates the integr
 train/test separation, feature cap/order, held-out metrics, navigation map, and a real
 model-backed Flask prediction.
 
-The R/TCGAbiolinks downloader remains an instructor reference. The Python GDC/cBioPortal
+The R/TCGAbiolinks downloader remains an advanced-builder reference. The Python GDC/cBioPortal
 client is the validated acquisition implementation. Docker and the GPU sensitivity analysis
 are optional scaffolds and are not imported by the required CPU workflow.
+
+## Why this result belongs in the capstone
+
+The gap between cross-validation and held-out performance is an intended teaching result,
+not an error students are expected to hide. Real biomedical datasets often combine far more
+candidate measurements than outcome events, incomplete follow-up, heterogeneous assays,
+class imbalance, and imperfect clinical labels. A pipeline can run correctly and still
+produce a model that does not generalize.
+
+Students should finish this project able to explain:
+
+- why 51 training events provide weak support for a 200-feature model;
+- why feature selection performed before cross-validation can inflate internal estimates;
+- why ordinary accuracy is misleading when only a small fraction of patients have events;
+- why an untouched evaluation set must not be used to choose a better-looking algorithm;
+- why a negative result can still be reproducible, informative bioinformatics research.
+
+The required capstone stops at honest evaluation. A possible improvement path—nested feature
+selection, smaller stable panels, clinical baselines, survival-aware modeling, calibration,
+and independent-cohort validation—is described in the
+[`Student Capstone Guide`](docs/STUDENT_CAPSTONE_GUIDE.md). It is an extension roadmap, not a
+promise that a more complicated model will achieve a higher AUC.
+
+For a short guided lesson, open
+[`When a Good CV Score Fails`](lessons/0001-when-a-good-cv-score-fails.html) in a browser.

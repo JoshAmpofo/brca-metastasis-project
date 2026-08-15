@@ -59,7 +59,7 @@ def report(step_name: str, est_ram_gb: dict, est_minutes: dict, cfg: dict | None
     """Announce the expected cost of a heavy step before it starts.
 
     est_ram_gb / est_minutes are keyed by tier so a student on a 4 GB laptop and an
-    instructor on 16 GB each see a number that applies to them.
+    advanced-compute user on 16 GB each see a number that applies to them.
     """
     cfg = cfg or load_config()
     tier = current_tier(cfg)

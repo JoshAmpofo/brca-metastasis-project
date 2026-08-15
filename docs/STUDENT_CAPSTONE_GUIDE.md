@@ -25,11 +25,16 @@ Students follow a complete CPU pipeline:
 9. Regenerate publication figures from saved artifacts without retraining.
 
 The student-facing route uses the staged 114 MB integrated Parquet artifact. Downloading and
-processing the approximately 4.6 GB raw cache is an advanced instructor/builder exercise.
+processing the approximately 4.6 GB raw cache is an advanced-builder exercise.
 
 The same required path can be orchestrated with
 `snakemake -s cli/Snakefile --cores 2`. Path A is the default; the raw-data builder is an
-explicit instructor extension selected with `--config data_path=B`.
+explicit advanced-builder extension selected with `--config data_path=B`.
+
+Students who want to run each analytical component separately instead of using the master
+Bash script can follow the ordered commands under **Run the student path one component at a
+time** in the project [`README`](../README.md). That walkthrough exposes every required Phase
+1, Phase 2, Phase 3, figure-generation, and validation command.
 
 For the Flask exercise, students can upload `examples/example_patient.csv` or use the manual
 entry form. Both examples intentionally supply only ten features; the application reports

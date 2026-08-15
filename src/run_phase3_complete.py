@@ -24,7 +24,7 @@ from io_utils import load_config  # noqa: E402
 
 def main():
     parser = argparse.ArgumentParser(description="Run BRCA Phase 3 end-to-end")
-    parser.add_argument("--gpu-sensitivity", action="store_true", help="instructor-only optional run")
+    parser.add_argument("--gpu-sensitivity", action="store_true", help="advanced-compute optional run")
     args = parser.parse_args()
 
     cfg = load_config()

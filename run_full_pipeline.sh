@@ -11,7 +11,7 @@
 #   ./run_full_pipeline.sh                # Path A (staged data), Tier 1 hardware, no GPU step
 #   ./run_full_pipeline.sh --path-b        # full self-download instead of the staged package
 #   ./run_full_pipeline.sh --skip-fetch    # skip data fetch/download (already done)
-#   ./run_full_pipeline.sh --gpu-sensitivity   # instructor only -- adds the optional GPU comparison
+#   ./run_full_pipeline.sh --gpu-sensitivity   # advanced-compute -- adds the optional GPU comparison
 
 set -euo pipefail
 START_TIME=$(date +%s)

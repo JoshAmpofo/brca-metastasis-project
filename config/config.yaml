@@ -14,7 +14,7 @@ hardware:
   # tier1_4gb stays the committed student-facing default: the spec requires this pipeline
   # to run on a 4 GB laptop. Override per-run with BRCA_HARDWARE_TIER=tier2_16gb (this
   # builder machine has 16 GB / 12 cores) without changing what students inherit.
-  tier: tier1_4gb        # tier1_4gb (default, required) | tier2_16gb (instructor optional)
+  tier: tier1_4gb        # tier1_4gb (default, required) | tier2_16gb (advanced-compute optional)
   n_jobs_tier1: 2
   n_jobs_tier2: -1
 
@@ -100,7 +100,7 @@ field_mapping:
   age_at_diagnosis: {source: gdc, column: diagnoses.age_at_diagnosis}
   stage:            {source: gdc, column: diagnoses.ajcc_pathologic_stage}
 
-# Student Path A downloads the instructor-published staged artifact from Google Drive.
+# Student Path A downloads the advanced-builder-published staged artifact from Google Drive.
 # fetch_staged_package.sh verifies this checksum before installing the file.
 staged_package:
   url: https://drive.google.com/file/d/1Fi02nfNeLz2d6CoOyfnem3072l1KkRpR/view?usp=sharing

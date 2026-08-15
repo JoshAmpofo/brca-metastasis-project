@@ -20,7 +20,7 @@
 
 ## Wisdom (Communities)
 
-- Instructor-led capstone review
+- Advanced-builder-led capstone review
   Use for: challenging each team's endpoint definition, leakage diagram, and interpretation
   before grading model performance.
 - Peer reproducibility exchange

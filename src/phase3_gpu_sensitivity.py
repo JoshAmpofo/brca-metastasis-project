@@ -1,5 +1,5 @@
 """
-OPTIONAL, INSTRUCTOR-ONLY. Deeper PyTorch network trained on the builder's GPU, reported as a supplementary sensitivity comparison only.
+OPTIONAL, ADVANCED-COMPUTE. Deeper PyTorch network trained on the builder's GPU, reported as a supplementary sensitivity comparison only.
 
 Inputs:
     - data/processed/brca_integrated_v1.parquet filtered to selected_features.json
