@@ -24,6 +24,42 @@ publication figures.
 The discrepancy between CV and held-out performance is retained and disclosed; the model
 has not been relabeled, tuned on the test set, or presented as clinically useful.
 
+## Why this result belongs in the capstone
+
+The gap between cross-validation and held-out performance is an intended teaching result,
+not an error students are expected to hide. Real biomedical datasets often combine far more
+candidate measurements than outcome events, incomplete follow-up, heterogeneous assays,
+class imbalance, and imperfect clinical labels. A pipeline can run correctly and still
+produce a model that does not generalize.
+
+Students should finish this project able to explain:
+
+- why 51 training events provide weak support for a 200-feature model;
+- why feature selection performed before cross-validation can inflate internal estimates;
+- why ordinary accuracy is misleading when only a small fraction of patients have events;
+- why an untouched evaluation set must not be used to choose a better-looking algorithm;
+- why a negative result can still be reproducible, informative bioinformatics research.
+
+The required capstone stops at honest evaluation. A possible improvement path—nested feature
+selection, smaller stable panels, clinical baselines, survival-aware modeling, calibration,
+and independent-cohort validation—is described in the
+[`Student Capstone Guide`](docs/STUDENT_CAPSTONE_GUIDE.md). It is an extension roadmap, not a
+promise that a more complicated model will achieve a higher AUC.
+
+For a short guided lesson, open
+[`When a Good CV Score Fails`](lessons/0001-when-a-good-cv-score-fails.html) in a browser.
+
+## Student and instructor tracks
+
+- **Required student track:** use the staged integrated Parquet dataset, run Phases 1–5,
+  inspect the held-out results once, and discuss the limitations.
+- **Advanced student extension:** compare clinical-only, omics-only, and combined models
+  using nested validation without consulting the held-out set.
+- **Instructor/builder track:** reproduce acquisition and preprocessing from raw TCGA and
+  cBioPortal sources.
+- **Future research track:** harmonize and externally validate a transferable model in an
+  independent cohort such as METABRIC.
+
 ## Environment
 
 ```bash
@@ -36,7 +72,20 @@ from another environment fails immediately with an activation hint.
 
 ## Run the pipeline
 
-Path B is the fully tested builder route and downloads Primary Tumor samples only:
+Path A is the required student route. It downloads the staged dataset from Google Drive,
+verifies its SHA-256 checksum, and completes Phases 1–3:
+
+```bash
+./run_full_pipeline.sh
+```
+
+Run Phase 5 separately after modeling:
+
+```bash
+python src/make_manuscript_figures.py
+```
+
+Path B is the advanced builder route and downloads Primary Tumor samples only:
 
 ```bash
 python src/utils/gdc_client.py --fetch
@@ -53,16 +102,32 @@ from an existing integrated artifact:
 ./run_full_pipeline.sh --skip-fetch
 ```
 
-The reproducible Snakemake graph mirrors Phases 1–3:
+The reproducible Snakemake graph mirrors Phases 1–3 and uses the staged Google Drive dataset
+by default:
 
 ```bash
 snakemake -s cli/Snakefile --cores 2
 ```
 
-Path A is the student-facing staged-data route, but it intentionally remains unavailable
-until the 114 MB release artifact is published and `staged_package.url` plus
-`staged_package.sha256` are set in [`config/config.yaml`](config/config.yaml). The local,
-checksum-verified release payload is prepared under `data/results/release/`.
+Preview the commands without running them:
+
+```bash
+snakemake -s cli/Snakefile --dry-run --printshellcmds --cores 2
+```
+
+The instructor/builder can select full raw acquisition explicitly:
+
+```bash
+snakemake -s cli/Snakefile --cores 2 --config data_path=B
+```
+
+Rule-specific output is retained under `logs/snakemake/`. Snakemake can reuse the active
+`brca_cnv` environment, or create the declared environment when invoked with `--use-conda`.
+
+The Google Drive URL and checksum for Path A live in
+[`config/config.yaml`](config/config.yaml). The exact instructor copy and its provenance
+README are prepared under `data/results/release/`; the 114 MB dataset itself remains outside
+Git and is installed into `data/processed/` for each student.
 
 ## Prediction tools
 
@@ -74,8 +139,18 @@ flask run
 ```
 
 Open `http://127.0.0.1:5000`, download the feature template, and upload exactly one patient
-row. Missing selected features are median-imputed by the saved training pipeline and the UI
-reports how many were supplied.
+row. A ready-to-upload synthetic example is included at
+[`examples/example_patient.csv`](examples/example_patient.csv). The interface also shows
+example `cnv_*`, `expr_*`, and `prot_*` headers and provides a manual form for ten influential
+features. Missing selected features are median-imputed by the saved training pipeline and the
+UI reports how many were supplied; partial-input scores demonstrate mechanics rather than a
+complete patient assessment.
+
+A CSV containing 2–100 rows is handled as a batch. The interface displays one summary row per
+patient and offers a results CSV containing the classifier score, supplied-feature count,
+Cox-estimated DFS-event risk at one, three, and five years, and the estimated median DFS time
+when the fitted curve crosses 50%. These values describe the project's DFS proxy; they are not
+predicted dates of metastasis, recurrence, or death.
 
 Score one or more rows from the command line with the same prediction implementation:
 
@@ -85,6 +160,10 @@ python cli/predict_cli.py patient.csv --strict
 ```
 
 `--strict` requires all 200 selected features in their exact training order.
+
+The displayed classifier percentage is an uncalibrated XGBoost score for the documented DFS
+recurrence/progression proxy using all three omics families. It is not a percentage likelihood
+of “CNV metastasis” and is not a clinically validated absolute probability.
 
 ## Manuscript figures and validation
 

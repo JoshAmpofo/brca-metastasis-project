@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prediction Model Validation Checklist</title>
+  <style>
+    :root { color-scheme: light; --ink:#172033; --muted:#596579; --line:#d8dee9; --accent:#155e75; }
+    * { box-sizing: border-box; }
+    body { margin:0; color:var(--ink); background:#f5f7fa; font:16px/1.55 system-ui,sans-serif; }
+    main { max-width:900px; margin:32px auto; padding:48px; background:white; box-shadow:0 12px 40px #17203312; }
+    h1 { margin:0 0 8px; font:700 2.2rem/1.1 Georgia,serif; }
+    h2 { margin-top:30px; color:var(--accent); font:700 1.2rem/1.2 system-ui,sans-serif; }
+    .lede { color:var(--muted); max-width:65ch; }
+    ul { padding-left:1.2rem; } li { margin:.5rem 0; }
+    code { background:#eef2f6; padding:.1rem .3rem; border-radius:4px; }
+    .stop { border-left:5px solid #b91c1c; background:#fff1f2; padding:12px 16px; }
+    footer { margin-top:36px; border-top:1px solid var(--line); padding-top:16px; color:var(--muted); }
+    @media print { body { background:white; } main { margin:0; box-shadow:none; padding:20px; } }
+  </style>
+</head>
+<body><main>
+  <h1>Prediction Model Validation Checklist</h1>
+  <p class="lede">A one-page reference for the BRCA capstone. Check the analysis process,
+  not just the final AUC.</p>
+  <h2>Before fitting</h2>
+  <ul>
+    <li>Define population, prediction time, outcome, horizon, and intended use.</li>
+    <li>Count events and candidate predictor parameters—not only patients.</li>
+    <li>Draw the split boundary and identify everything learned from data.</li>
+  </ul>
+  <h2>Inside each training fold</h2>
+  <ul>
+    <li>Fit imputation, scaling, filtering, feature selection, and tuning.</li>
+    <li>Apply learned transformations unchanged to the corresponding validation fold.</li>
+    <li>Record selected-feature stability across folds.</li>
+  </ul>
+  <h2>During evaluation</h2>
+  <ul>
+    <li>Report discrimination, calibration, uncertainty, and class-aware metrics.</li>
+    <li>Compare against a clinical baseline and simple model.</li>
+    <li>Keep internal, held-out, and external validation labels distinct.</li>
+  </ul>
+  <h2>Before making claims</h2>
+  <ul>
+    <li>Match every claim to the actual endpoint and study population.</li>
+    <li>Treat SHAP as model explanation, not causal evidence.</li>
+    <li>Require external evidence before discussing clinical utility.</li>
+  </ul>
+  <p class="stop"><strong>Stop:</strong> if you change the model after viewing test performance,
+  that test set can no longer provide a clean final evaluation of the changed model.</p>
+  <footer>Primary references: TRIPOD+AI, PROBAST+AI, and Riley et al. sample-size guidance.
+  Ask your instructor or coding agent whenever a split boundary is unclear.</footer>
+</main></body></html>
