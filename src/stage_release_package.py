@@ -18,14 +18,14 @@ See BRCA_Pipeline_Build_Spec.md, Section 4, for the full spec.
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
+import sys
 
 import pandas as pd
 
-import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "utils"))
 from io_utils import load_config, resolve_path  # noqa: E402
-
 
 CHUNK = 1 << 20
 

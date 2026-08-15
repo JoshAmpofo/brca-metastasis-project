@@ -290,8 +290,8 @@ what comes next — the terminal should tell them.
 
 **`src/stage_release_package.py`** *(instructor only — produces the Path A artifact)*
 - Input: `brca_integrated_v1.parquet`
-- Output: the exact file to publish to a GitHub Release, plus `RELEASE_README.md` and a
-  SHA-256 checksum file
+- Output: the exact file to publish to the configured Google Drive distribution link, plus
+  `RELEASE_README.md` and a SHA-256 checksum file
 - Must implement: checksum generation, a short auto-written README describing column
   provenance and cohort size
 

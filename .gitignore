@@ -229,4 +229,6 @@ data/results/release/**
 models/*.joblib
 models/*.json
 logs/*.log
+logs/**/*.log
+.snakemake/
 !**/.gitkeep

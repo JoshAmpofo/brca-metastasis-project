@@ -1,10 +1,20 @@
-# Snakemake rules mirroring the tested Path B builder flow through Phase 3.
+# Reproducible BRCA workflow through Phase 3.
+# Default: student Path A (staged Google Drive dataset).
+# Advanced: add `--config data_path=B` for the full raw-data builder route.
 
 configfile: "config/config.yaml"
+
+DATA_PATH = str(config.get("data_path", "A")).upper()
+if DATA_PATH not in {"A", "B"}:
+    raise ValueError("data_path must be A (staged student route) or B (raw builder route)")
+
+PROJECT_ENV = "../environment.yml"
+
 
 rule all:
     input:
         "data/processed/brca_integrated_v1.parquet",
+        "data/results/tables/qc_report.md",
         "data/processed/selected_features.json",
         "models/best_classifier.joblib",
         "models/cox_model.joblib",
@@ -12,35 +22,80 @@ rule all:
         "models/metrics.json",
 
 
-rule acquire_primary_tumor_data:
-    output:
-        cnv="data/raw/cnv/_manifest.parquet",
-        rna="data/raw/rnaseq/_manifest.parquet",
-        clinical="data/raw/clinical/pancan_clinical.parquet",
-        rppa="data/raw/proteomics/data_rppa.txt",
-    shell:
-        "python src/utils/gdc_client.py --fetch"
+if DATA_PATH == "A":
+
+    rule acquire_staged_data:
+        output:
+            integrated="data/processed/brca_integrated_v1.parquet",
+        log:
+            "logs/snakemake/acquire_staged_data.log",
+        conda:
+            PROJECT_ENV
+        shell:
+            "mkdir -p logs/snakemake && "
+            "bash scripts/fetch_staged_package.sh 2>&1 | tee {log}"
 
 
-rule preprocess_and_integrate:
-    input:
-        rules.acquire_primary_tumor_data.output
-    output:
-        integrated="data/processed/brca_integrated_v1.parquet",
-        qc="data/results/tables/qc_report.md",
-    shell:
-        "bash scripts/run_preprocessing_pipeline.sh --path-b"
+    rule preprocess_and_integrate:
+        input:
+            integrated=rules.acquire_staged_data.output.integrated,
+        output:
+            qc="data/results/tables/qc_report.md",
+        log:
+            "logs/snakemake/preprocess_and_integrate.log",
+        conda:
+            PROJECT_ENV
+        shell:
+            "mkdir -p logs/snakemake && "
+            "bash scripts/run_preprocessing_pipeline.sh --path-a 2>&1 | tee {log}"
+
+else:
+
+    rule acquire_primary_tumor_data:
+        output:
+            cnv="data/raw/cnv/_manifest.parquet",
+            rna="data/raw/rnaseq/_manifest.parquet",
+            clinical="data/raw/clinical/pancan_clinical.parquet",
+            rppa="data/raw/proteomics/data_rppa.txt",
+        log:
+            "logs/snakemake/acquire_primary_tumor_data.log",
+        conda:
+            PROJECT_ENV
+        shell:
+            "mkdir -p logs/snakemake && "
+            "python src/utils/gdc_client.py --fetch 2>&1 | tee {log}"
+
+
+    rule preprocess_and_integrate:
+        input:
+            rules.acquire_primary_tumor_data.output,
+        output:
+            integrated="data/processed/brca_integrated_v1.parquet",
+            qc="data/results/tables/qc_report.md",
+        log:
+            "logs/snakemake/preprocess_and_integrate.log",
+        conda:
+            PROJECT_ENV
+        shell:
+            "mkdir -p logs/snakemake && "
+            "bash scripts/run_preprocessing_pipeline.sh --path-b 2>&1 | tee {log}"
 
 
 rule phase2_discovery_and_selection:
     input:
-        rules.preprocess_and_integrate.output.integrated
+        integrated="data/processed/brca_integrated_v1.parquet",
+        qc="data/results/tables/qc_report.md",
     output:
         selected="data/processed/selected_features.json",
         split="data/processed/model_split.json",
         differential="data/results/tables/cnv_differential_results.parquet",
+    log:
+        "logs/snakemake/phase2_discovery_and_selection.log",
+    conda:
+        PROJECT_ENV
     shell:
-        "python src/run_phase2_complete.py"
+        "mkdir -p logs/snakemake && "
+        "python src/run_phase2_complete.py 2>&1 | tee {log}"
 
 
 rule phase3_modeling:
@@ -52,5 +107,10 @@ rule phase3_modeling:
         cox="models/cox_model.joblib",
         shap="models/shap_explainer.joblib",
         metrics="models/metrics.json",
+    log:
+        "logs/snakemake/phase3_modeling.log",
+    conda:
+        PROJECT_ENV
     shell:
-        "python src/run_phase3_complete.py"
+        "mkdir -p logs/snakemake && "
+        "python src/run_phase3_complete.py 2>&1 | tee {log}"
