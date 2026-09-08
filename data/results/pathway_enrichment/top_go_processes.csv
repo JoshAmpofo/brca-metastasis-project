@@ -1,0 +1,11 @@
+Gene_set,Term,Overlap,P-value,Adjusted P-value,Old P-value,Old Adjusted P-value,Odds Ratio,Combined Score,Genes
+GO_Biological_Process_2021,histone H4-K20 methylation (GO:0034770),2/5,0.001034402,0.3419497,0,0,64.67647,444.5816,BEND3;KMT5B
+GO_Biological_Process_2021,histone H4-K20 trimethylation (GO:0034773),2/5,0.001034402,0.3419497,0,0,64.67647,444.5816,BEND3;KMT5B
+GO_Biological_Process_2021,protein-DNA complex disassembly (GO:0032986),3/20,0.001078724,0.3419497,0,0,17.19241,117.4581,H2AW;MYC;ARID1A
+GO_Biological_Process_2021,protein-DNA complex subunit organization (GO:0071824),2/6,0.001541081,0.3419497,0,0,48.5049,314.0824,MCM3AP;MYC
+GO_Biological_Process_2021,lamellipodium assembly (GO:0030032),3/26,0.002351001,0.3419497,0,0,12.70358,76.89366,SPEF1;KIT;SPATA13
+GO_Biological_Process_2021,plasma membrane bounded cell projection assembly (GO:0120031),9/278,0.002435914,0.3419497,0,0,3.316004,19.95383,TTC36;SLC9A3R1;SPEF1;CCDC57;SPATA13;RAB3IP;KIT;CFAP410;BBS4
+GO_Biological_Process_2021,nucleosome organization (GO:0034728),5/94,0.002887698,0.3419497,0,0,5.507574,32.20442,H2AW;MCM3AP;H2BC5;NAP1L2;ARID1A
+GO_Biological_Process_2021,phagosome acidification (GO:0090383),3/28,0.002917836,0.3419497,0,0,11.68611,68.2108,RAB38;TCIRG1;ATP6V0E2
+GO_Biological_Process_2021,lamellipodium organization (GO:0097581),3/29,0.003230032,0.3419497,0,0,11.23607,64.44184,SPEF1;KIT;SPATA13
+GO_Biological_Process_2021,cellular response to muramyl dipeptide (GO:0071225),2/9,0.00362397,0.3419497,0,0,27.71289,155.7515,NOD2;VIM

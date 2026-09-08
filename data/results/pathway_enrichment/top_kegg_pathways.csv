@@ -1,0 +1,6 @@
+Gene_set,Term,Overlap,P-value,Adjusted P-value,Old P-value,Old Adjusted P-value,Odds Ratio,Combined Score,Genes
+KEGG_2021_Human,Nitrogen metabolism,2/17,0.01296943,0.7858633,0,0,12.92745,56.17185,CA3;CA6
+KEGG_2021_Human,Circadian entrainment,4/97,0.01801022,0.7858633,0,0,4.194826,16.84984,CACNA1I;CAMK2D;RASD1;GRIN2D
+KEGG_2021_Human,Collecting duct acid secretion,2/27,0.03129942,0.7858633,0,0,7.752549,26.85604,TCIRG1;ATP6V0E2
+KEGG_2021_Human,MAPK signaling pathway,7/294,0.03303256,0.7858633,0,0,2.390857,8.153447,CACNA1I;PAK1;MYC;KIT;CACNA1A;CACNG1;CACNG4
+KEGG_2021_Human,Central carbon metabolism in cancer,3/70,0.0356262,0.7858633,0,0,4.351224,14.50991,MYC;IDH1;KIT
